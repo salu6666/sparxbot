@@ -11,9 +11,13 @@ const supabase = supabaseUrl && supabaseKey
 
 export default function App() {
   const [session, setSession] = useState(null);
+  const [recovery, setRecovery] = useState(false);
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
+  const [success, setSuccess] = useState('');
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [topic, setTopic] = useState('Algebra');
@@ -25,14 +29,22 @@ export default function App() {
       return;
     }
 
-    supabase.auth.getSession().then(({ data }) => {
-      setSession(data.session);
+    const { data } = supabase.auth.onAuthStateChange(
+      (event, newSession) => {
+        setSession(newSession);
+
+        if (event === 'PASSWORD_RECOVERY') {
+          setRecovery(true);
+          setError('');
+          setSuccess('');
+        }
+      }
+    );
+
+    supabase.auth.getSession().then(({ data: result }) => {
+      setSession(result.session);
       setLoading(false);
     });
-
-    const { data } = supabase.auth.onAuthStateChange(
-      (_event, newSession) => setSession(newSession)
-    );
 
     return () => data.subscription.unsubscribe();
   }, []);
@@ -42,18 +54,48 @@ export default function App() {
     setBusy(true);
     setError('');
 
-    if (!supabase) {
-      setError('Supabase has not been configured yet.');
-      setBusy(false);
-      return;
-    }
-
     const { error } = await supabase.auth.signInWithPassword({
       email,
       password
     });
 
     if (error) setError(error.message);
+    setBusy(false);
+  }
+
+  async function updatePassword(e) {
+    e.preventDefault();
+    setError('');
+    setSuccess('');
+
+    if (newPassword.length < 8) {
+      setError('Your password must be at least 8 characters.');
+      return;
+    }
+
+    if (newPassword !== confirmPassword) {
+      setError('Your passwords do not match.');
+      return;
+    }
+
+    setBusy(true);
+
+    const { error } = await supabase.auth.updateUser({
+      password: newPassword
+    });
+
+    if (error) {
+      setError(error.message);
+    } else {
+      setSuccess('Password updated successfully! You can now use your new password.');
+      setRecovery(false);
+      setPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+      await supabase.auth.signOut();
+      setSession(null);
+    }
+
     setBusy(false);
   }
 
@@ -70,8 +112,45 @@ export default function App() {
         <div className="login-card">
           <h1>SparxBot</h1>
           <p>Supabase connection needs configuring.</p>
-          <p>Add your Supabase URL and publishable key to the hosting environment.</p>
         </div>
+      </main>
+    );
+  }
+
+  if (recovery) {
+    return (
+      <main className="center">
+        <form className="login-card" onSubmit={updatePassword}>
+          <div className="logo">S</div>
+          <h1>New password</h1>
+          <p>Choose a new password for your SparxBot account.</p>
+
+          <label>New password</label>
+          <input
+            type="password"
+            value={newPassword}
+            onChange={e => setNewPassword(e.target.value)}
+            placeholder="At least 8 characters"
+            minLength={8}
+            required
+          />
+
+          <label>Confirm new password</label>
+          <input
+            type="password"
+            value={confirmPassword}
+            onChange={e => setConfirmPassword(e.target.value)}
+            placeholder="Enter it again"
+            required
+          />
+
+          {error && <p className="error">{error}</p>}
+          {success && <p>{success}</p>}
+
+          <button disabled={busy}>
+            {busy ? 'Updating...' : 'Update password'}
+          </button>
+        </form>
       </main>
     );
   }
@@ -103,6 +182,7 @@ export default function App() {
           />
 
           {error && <p className="error">{error}</p>}
+          {success && <p>{success}</p>}
 
           <button disabled={busy}>
             {busy ? 'Signing in...' : 'Sign in'}
@@ -137,18 +217,9 @@ export default function App() {
         </header>
 
         <section className="stats">
-          <div className="stat">
-            <span>Homework sessions</span>
-            <h2>0</h2>
-          </div>
-          <div className="stat">
-            <span>Questions practised</span>
-            <h2>0</h2>
-          </div>
-          <div className="stat">
-            <span>Topics studied</span>
-            <h2>0</h2>
-          </div>
+          <div className="stat"><span>Homework sessions</span><h2>0</h2></div>
+          <div className="stat"><span>Questions practised</span><h2>0</h2></div>
+          <div className="stat"><span>Topics studied</span><h2>0</h2></div>
         </section>
 
         <section className="panel">
@@ -173,13 +244,11 @@ export default function App() {
             placeholder="Enter a maths question..."
           />
 
-          <button
-            onClick={() => alert(
-              question.trim()
-                ? `Topic: ${topic}\n\nQuestion saved for assistance: ${question}`
-                : 'Please enter a question first.'
-            )}
-          >
+          <button onClick={() => alert(
+            question.trim()
+              ? `Topic: ${topic}\n\nQuestion saved for assistance: ${question}`
+              : 'Please enter a question first.'
+          )}>
             Prepare question
           </button>
         </section>
